@@ -362,7 +362,11 @@
                         </button>
                         <button type="button" onclick="syncPullFromSheets(true)" id="quick-sync-pull-btn" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-300 hover:bg-indigo-100 transition flex items-center gap-1.5 cursor-pointer" title="Tarik data terbaru dari Google Spreadsheet">
                             <i class="fas fa-sync-alt text-[10px]"></i>
-                            <span>Tarik Data</span>
+                            <span>Tarik Spreadsheet</span>
+                        </button>
+                        <button type="button" onclick="pullFromLocal(true)" id="quick-local-pull-btn" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 transition flex items-center gap-1.5 cursor-pointer" title="Muat ulang data dari penyimpanan lokal browser (localStorage)">
+                            <i class="fas fa-database text-[10px]"></i>
+                            <span>Tarik Lokal</span>
                         </button>
                         <button type="button" onclick="openAutoBackupModal()" id="autobackup-status-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-300 hover:bg-sky-100 transition flex items-center gap-1.5 cursor-pointer" title="Klik untuk membuka Pengaturan Backup Otomatis">
                             <i id="autobackup-status-icon" class="fas fa-cloud-check text-emerald-600"></i>
@@ -1350,6 +1354,26 @@
                     appData = createDefaultData();
                 }
                 return appData;
+            }
+
+            /**
+             * Menarik / memuat ulang data langsung dari penyimpanan lokal (localStorage)
+             * dan menyegarkan tampilan dasbor serta tabel aktif.
+             */
+            function pullFromLocal(notify = false) {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    if (!raw) {
+                        if (notify) showToast('Belum ada data tersimpan di penyimpanan lokal.', 'warning');
+                        return;
+                    }
+                    appData = sanitizeData(JSON.parse(raw));
+                    updateHeaderAndDashboard();
+                    renderActiveTab();
+                    if (notify) showToast('Data berhasil dimuat ulang dari penyimpanan lokal!', 'success');
+                } catch (err) {
+                    if (notify) showToast('Gagal memuat data lokal: ' + (err?.message || ''), 'error');
+                }
             }
 
             /**
@@ -3114,537 +3138,63 @@ function doPost(e) {
                 item.url = urlInput ? urlInput.value.trim() : '';
                 item.html = htmlInput ? htmlInput.value : '';
 
-                saveData(true);
+                saveData(false);
                 renderDashboardShortcuts();
                 closeModal('modal-shortcut');
-                showToast(`Navigator "${item.label}" & Link/HTML tersimpan`, 'success');
-            }
-
-            function openShortcutExternalLink() {
-                const urlInput = document.getElementById('shortcut-url-input');
-                const raw = urlInput ? urlInput.value.trim() : '';
-                openExternalUrlSafe(raw);
-            }
-
-            function getStudentTaskAndSkillDetails(cls, student, kkm) {
-                const sc = (cls && cls.scores && cls.scores[student.id]) || { tasks: {}, uh: {}, pts: '', pas: '', skills: {} };
-                const unsubmitted = [];
-                const belowKkm = [];
-
-                const parseScore = (rawVal) => {
-                    if (rawVal === '' || rawVal === null || rawVal === undefined) return null;
-                    const num = Number(rawVal);
-                    return Number.isNaN(num) || num < 0 || num > 100 ? null : num;
-                };
-
-                (cls.taskMaterials || []).forEach((mat) => {
-                    (mat.tasks || []).forEach((tsk) => {
-                        const label = `${mat.name} — ${tsk.name}`;
-                        const val = parseScore(sc.tasks ? sc.tasks[tsk.id] : '');
-                        if (val === null) unsubmitted.push(label);
-                        else if (val < kkm) belowKkm.push(`${label} (${val})`);
-                    });
-                });
-
-                (cls.uhItems || []).forEach((uh) => {
-                    const label = uh.name || 'UH';
-                    const val = parseScore(sc.uh ? sc.uh[uh.id] : '');
-                    if (val === null) unsubmitted.push(label);
-                    else if (val < kkm) belowKkm.push(`${label} (${val})`);
-                });
-
-                const ptsVal = parseScore(sc.pts);
-                if (ptsVal === null) unsubmitted.push('PTS');
-                else if (ptsVal < kkm) belowKkm.push(`PTS (${ptsVal})`);
-
-                const pasVal = parseScore(sc.pas);
-                if (pasVal === null) unsubmitted.push('PAS');
-                else if (pasVal < kkm) belowKkm.push(`PAS (${pasVal})`);
-
-                const skillCats = cls.skillCategories || {};
-                ['praktik', 'presentasi', 'proyek'].forEach((catKey) => {
-                    const cat = skillCats[catKey];
-                    if (!cat || !Array.isArray(cat.items)) return;
-                    cat.items.forEach((it) => {
-                        const label = `${cat.label}: ${it.name}`;
-                        const val = parseScore(sc.skills ? sc.skills[it.id] : '');
-                        if (val === null) unsubmitted.push(label);
-                        else if (val < kkm) belowKkm.push(`${label} (${val})`);
-                    });
-                });
-
-                return { unsubmitted, belowKkm };
-            }
-
-            function renderAspectStatusBadge(score, kkm) {
-                if (score === null || score === undefined || Number.isNaN(score)) {
-                    return '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600">BELUM ADA NILAI</span>';
+                const scfg = getSheetsConfig();
+                if (scfg.webAppUrl) {
+                    syncPushToSheets(false);
+                    showToast(`Navigator "${item.label}" tersimpan & dikirim ke Spreadsheet`, 'success');
+                } else {
+                    showToast(`Navigator "${item.label}" & Link/HTML tersimpan`, 'success');
                 }
-                if (score < kkm) {
-                    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-100 text-red-800 border border-red-200">REMEDIAL (&lt;${kkm})</span>`;
-                }
-                return '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">TUNTAS</span>';
-            }
-
-            function openPapanInformasiModal() {
-                const cls = getActiveClass();
-                const container = document.getElementById('papan-content');
-                if (!cls || !container) return;
-                const kkm = Number(appData.config.kkm) || 75;
-                const rowsHtml = cls.students.map((st, idx) => {
-                    const g = computeStudentGrades(st);
-                    const detail = getStudentTaskAndSkillDetails(cls, st, kkm);
-
-                    const unsubHtml = detail.unsubmitted.length
-                        ? `<div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1"><b>Belum Dikumpulkan (${detail.unsubmitted.length}):</b> ${escapeHTML(detail.unsubmitted.join(', '))}</div>`
-                        : '<div class="text-[11px] text-emerald-700 font-semibold">Semua tugas &amp; penilaian sudah terisi</div>';
-
-                    const remItemHtml = detail.belowKkm.length
-                        ? `<div class="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded-lg px-2 py-1 mt-1"><b>Nilai &lt; KKM (${detail.belowKkm.length}):</b> ${escapeHTML(detail.belowKkm.join(', '))}</div>`
-                        : '';
-
-                    return `
-                        <tr class="border-b border-slate-200 align-top">
-                            <td class="py-2.5 px-3 text-center text-xs font-semibold">${idx + 1}</td>
-                            <td class="py-2.5 px-3 text-xs font-bold text-slate-900">
-                                <div>${escapeHTML(st.name)}</div>
-                                <div class="text-[11px] font-medium text-slate-500 mt-0.5">Hadir: ${g.att.pct}%</div>
-                            </td>
-                            <td class="py-2.5 px-3 text-center text-xs">
-                                <div class="font-extrabold text-blue-800 text-sm">${formatNum(g.finalP, 1)}</div>
-                                <div class="mt-1">${renderAspectStatusBadge(g.finalP, kkm)}</div>
-                            </td>
-                            <td class="py-2.5 px-3 text-center text-xs">
-                                <div class="font-extrabold text-emerald-800 text-sm">${formatNum(g.finalK, 1)}</div>
-                                <div class="mt-1">${renderAspectStatusBadge(g.finalK, kkm)}</div>
-                            </td>
-                            <td class="py-2.5 px-3 text-xs min-w-[260px] whitespace-normal">
-                                ${unsubHtml}
-                                ${remItemHtml}
-                            </td>
-                        </tr>
-                    `;
-                }).join('');
-
-                container.innerHTML = `
-                    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h4 class="text-base font-extrabold text-slate-900">${escapeHTML(appData.config.subject)} — ${escapeHTML(cls.className)} (${escapeHTML(cls.major)})</h4>
-                            <p class="text-xs text-slate-500">Semester ${escapeHTML(appData.config.semester)} TA ${escapeHTML(appData.config.academicYear)} • KKM: <b>${kkm}</b> • Keterangan Remedial Pengetahuan &amp; Keterampilan + Rincian Tugas Belum Tuntas / Belum Dikumpulkan</p>
-                        </div>
-                    </div>
-                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
-                        <table class="w-full text-left border-collapse">
-                            <thead class="bg-slate-800 text-white text-xs">
-                                <tr>
-                                    <th class="py-2.5 px-3 text-center">No</th>
-                                    <th class="py-2.5 px-3">Nama Siswa</th>
-                                    <th class="py-2.5 px-3 text-center">Pengetahuan &amp; Ket.</th>
-                                    <th class="py-2.5 px-3 text-center">Keterampilan &amp; Ket.</th>
-                                    <th class="py-2.5 px-3">Tugas / Item Belum Dikumpulkan &amp; Belum Tuntas (&lt; KKM)</th>
-                                </tr>
-                            </thead>
-                            <tbody>${rowsHtml || '<tr><td colspan="5" class="py-4 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>'}</tbody>
-                        </table>
-                    </div>
-                `;
-                openModal('modal-papan');
-            }
-
-            function renderActiveTab() {
-                const toolbar = document.getElementById('tab-toolbar');
-                const content = document.getElementById('tab-content-area');
-                const cls = getActiveClass();
-                if (!toolbar || !content || !cls) return;
-
-                if (currentTab === 'attendance') {
-                    toolbar.innerHTML = `
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="addMeetingColumn()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
-                                <i class="fas fa-plus mr-1"></i> Tambah Pertemuan
-                            </button>
-                            <button type="button" onclick="removeLastMeetingColumn()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 cursor-pointer">
-                                <i class="fas fa-minus mr-1"></i> Hapus Pertemuan Terakhir
-                            </button>
-                        </div>
-                        <div class="text-xs text-slate-600">
-                            Kosong = Hadir • Ketik/Klik: <b>a</b> (Alpa), <b>s</b> (Sakit), <b>i</b> (Izin), <b>b</b> (Bolos), <b>t</b> (Terlambat)
-                        </div>
-                    `;
-                    const meetLen = cls.attendanceMeta.topics.length;
-                    const meetHeaders = Array.from({ length: meetLen }, (_, i) => `
-                        <th style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[38px]" title="Pertemuan Ke-${i + 1}">${i + 1}</th>
-                    `).join('');
-                    const topicCells = Array.from({ length: meetLen }, (_, i) => `
-                        <th onclick="editMeetingMeta('topic', ${i})" title="Klik untuk edit Materi Pokok Pertemuan ${i + 1}" style="background:#ffffff;color:#0f172a;border:1px solid #334155;" class="text-center cursor-pointer hover:bg-amber-50 h-28 align-bottom">
-                            <span class="vertical-text text-slate-900">${escapeHTML(cls.attendanceMeta.topics[i] || `P${i + 1}`)}</span>
-                        </th>
-                    `).join('');
-                    const dateCells = Array.from({ length: meetLen }, (_, i) => `
-                        <th onclick="editMeetingMeta('date', ${i})" title="Klik untuk edit Tanggal Pertemuan ${i + 1}" style="background:#ffffff;color:#0f172a;border:1px solid #334155;" class="text-center cursor-pointer hover:bg-amber-50 text-[11px] font-semibold">
-                            ${escapeHTML(cls.attendanceMeta.dates[i] || '')}
-                        </th>
-                    `).join('');
-
-                    const bodyRows = cls.students.map((st, rIdx) => {
-                        const sum = getStudentAttendanceSummary(st);
-                        const isOut = st.status === 'Keluar';
-                        const meetInputs = Array.from({ length: meetLen }, (_, cIdx) => {
-                            const val = (st.meetings && st.meetings[cIdx]) || '';
-                            const colorCls = val ? `meet-val-${val}` : '';
-                            return `
-                                <td style="border:1px solid #475569;" class="text-center p-1 bg-white">
-                                    <input type="text" maxlength="1" value="${escapeHTML(val)}"
-                                        data-row="${rIdx}" data-col="${cIdx}"
-                                        onkeydown="handleMeetingKeyDown(event, ${rIdx}, ${cIdx})"
-                                        onchange="handleMeetingInput(this, ${rIdx}, ${cIdx})"
-                                        class="meet-cell-input ${colorCls}">
-                                </td>
-                            `;
-                        }).join('');
-                        return `
-                            <tr class="${isOut ? 'opacity-60' : ''}">
-                                <td style="border:1px solid #475569;" class="sticky-col-1 font-semibold text-slate-800">${rIdx + 1}</td>
-                                <td style="border:1px solid #475569;" class="sticky-col-2 font-semibold text-slate-900">
-                                    ${escapeHTML(st.name)}
-                                    ${isOut ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-red-100 text-red-700">Keluar</span>' : ''}
-                                </td>
-                                ${meetInputs}
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.a}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.s}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.i}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.b}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.t}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-bold text-slate-900 bg-white">${sum.jml}</td>
-                                <td style="border:1px solid #475569;" class="text-center font-extrabold text-slate-900 bg-white">${sum.pct}</td>
-                            </tr>
-                        `;
-                    }).join('');
-
-                    content.innerHTML = `
-                        <div class="table-container border border-slate-500">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th rowspan="6" style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="sticky-col-1">No.</th>
-                                        <th rowspan="6" style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="sticky-col-2">Nama Siswa</th>
-                                        <th colspan="${meetLen}" style="background:#d96b00;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center tracking-wide">MATERI POKOK</th>
-                                        <th colspan="7" rowspan="5" style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center tracking-wide">KETERANGAN</th>
-                                    </tr>
-                                    <tr>${topicCells}</tr>
-                                    <tr>
-                                        <th colspan="${meetLen}" style="background:#dca3a3;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center text-xs">Tanggal Tatap Muka</th>
-                                    </tr>
-                                    <tr>${dateCells}</tr>
-                                    <tr>
-                                        <th colspan="${meetLen}" style="background:#00a651;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center text-xs">Pertemuan Ke-</th>
-                                    </tr>
-                                    <tr>
-                                        ${meetHeaders}
-                                        <th style="background:#ff0000;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[34px]">A</th>
-                                        <th style="background:#ffff00;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[34px]">S</th>
-                                        <th style="background:#00a651;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[34px]">I</th>
-                                        <th style="background:#990000;color:#ffffff;font-weight:800;border:1px solid #334155;" class="text-center min-w-[34px]">B</th>
-                                        <th style="background:#b45309;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[34px]">T</th>
-                                        <th style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[42px]">Jml.</th>
-                                        <th style="background:#facc15;color:#0f172a;font-weight:800;border:1px solid #334155;" class="text-center min-w-[56px]">% Hadir</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${bodyRows || `<tr><td colspan="${meetLen + 9}" class="py-6 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>`}
-                                </tbody>
-                            </table>
-                        </div>
-                    `;
-                    return;
-                }
-
-                if (currentTab === 'tasks') {
-                    toolbar.innerHTML = `
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="addTaskMaterial()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
-                                <i class="fas fa-plus mr-1"></i> Tambah Materi Baru
-                            </button>
-                        </div>
-                        <div class="text-xs text-slate-600">Input nilai 0–100 per tugas • Klik ikon pensil untuk ubah nama</div>
-                    `;
-                    const matHeaders = cls.taskMaterials.map((mat) => `
-                        <th colspan="${Math.max(1, mat.tasks.length)}" class="text-center">
-                            <div class="flex items-center justify-center gap-1.5">
-                                <span>${escapeHTML(mat.name)}</span>
-                                <button type="button" onclick="editMaterialName('${mat.id}')" class="text-blue-200 hover:text-white cursor-pointer" title="Edit Materi"><i class="fas fa-pen text-[10px]"></i></button>
-                                <button type="button" onclick="addTaskToMaterial('${mat.id}')" class="text-emerald-200 hover:text-white cursor-pointer" title="Tambah Tugas"><i class="fas fa-plus text-[10px]"></i></button>
-                                ${cls.taskMaterials.length > 1 ? `<button type="button" onclick="deleteMaterial('${mat.id}')" class="text-red-200 hover:text-white cursor-pointer" title="Hapus Materi"><i class="fas fa-trash text-[10px]"></i></button>` : ''}
-                            </div>
-                        </th>
-                    `).join('');
-                    const taskSubHeaders = cls.taskMaterials.flatMap((mat) =>
-                        mat.tasks.map((tsk) => `
-                            <th class="sub-header text-center">
-                                <div class="flex items-center justify-center gap-1">
-                                    <span>${escapeHTML(tsk.name)}</span>
-                                    <button type="button" onclick="editTaskName('${mat.id}', '${tsk.id}')" class="text-slate-300 hover:text-white cursor-pointer"><i class="fas fa-pen text-[9px]"></i></button>
-                                    ${mat.tasks.length > 1 ? `<button type="button" onclick="deleteTaskItem('${mat.id}', '${tsk.id}')" class="text-red-300 hover:text-white cursor-pointer"><i class="fas fa-times text-[9px]"></i></button>` : ''}
-                                </div>
-                            </th>
-                        `)
-                    ).join('');
-                    const totalTaskCols = cls.taskMaterials.reduce((acc, m) => acc + Math.max(1, m.tasks.length), 0);
-                    const rowsHtml = cls.students.map((st, idx) => {
-                        const sc = cls.scores[st.id]?.tasks || {};
-                        const g = computeStudentGrades(st);
-                        const cells = cls.taskMaterials.flatMap((mat) =>
-                            mat.tasks.map((tsk) => {
-                                const v = sc[tsk.id] ?? '';
-                                return `<td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(v)}" oninput="updateScore(this, '${st.id}', 'task', '${tsk.id}')" class="score-input"></td>`;
-                            })
-                        ).join('');
-                        return `
-                            <tr>
-                                <td class="sticky-col-1 font-semibold text-slate-500">${idx + 1}</td>
-                                <td class="sticky-col-2 font-semibold text-slate-900">${escapeHTML(st.name)}</td>
-                                ${cells}
-                                <td class="text-center font-bold text-blue-700">${formatNum(g.taskAvg, 1)}</td>
-                            </tr>
-                        `;
-                    }).join('');
-                    content.innerHTML = `
-                        <div class="table-container border border-slate-200">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th rowspan="2" class="sticky-col-1">No</th>
-                                        <th rowspan="2" class="sticky-col-2">Nama Siswa</th>
-                                        ${matHeaders}
-                                        <th rowspan="2" class="text-center">Rata Tugas</th>
-                                    </tr>
-                                    <tr>${taskSubHeaders}</tr>
-                                </thead>
-                                <tbody>${rowsHtml || `<tr><td colspan="${totalTaskCols + 3}" class="py-6 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>`}</tbody>
-                            </table>
-                        </div>
-                    `;
-                    return;
-                }
-
-                if (currentTab === 'assessments') {
-                    toolbar.innerHTML = `
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="addUhItem()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
-                                <i class="fas fa-plus mr-1"></i> Tambah Kolom UH
-                            </button>
-                        </div>
-                        <div class="text-xs text-slate-600">Input nilai 0–100 untuk Ulangan Harian (UH), PTS, dan PAS</div>
-                    `;
-                    const uhHeaders = cls.uhItems.map((u) => `
-                        <th class="text-center">
-                            <div class="flex items-center justify-center gap-1">
-                                <span>${escapeHTML(u.name)}</span>
-                                <button type="button" onclick="editUhName('${u.id}')" class="text-blue-200 hover:text-white cursor-pointer"><i class="fas fa-pen text-[10px]"></i></button>
-                                ${cls.uhItems.length > 1 ? `<button type="button" onclick="deleteUhItem('${u.id}')" class="text-red-200 hover:text-white cursor-pointer"><i class="fas fa-times text-[10px]"></i></button>` : ''}
-                            </div>
-                        </th>
-                    `).join('');
-                    const rowsHtml = cls.students.map((st, idx) => {
-                        const sc = cls.scores[st.id] || { uh: {}, pts: '', pas: '' };
-                        const g = computeStudentGrades(st);
-                        const uhCells = cls.uhItems.map((u) => {
-                            const v = sc.uh?.[u.id] ?? '';
-                            return `<td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(v)}" oninput="updateScore(this, '${st.id}', 'uh', '${u.id}')" class="score-input"></td>`;
-                        }).join('');
-                        return `
-                            <tr>
-                                <td class="sticky-col-1 font-semibold text-slate-500">${idx + 1}</td>
-                                <td class="sticky-col-2 font-semibold text-slate-900">${escapeHTML(st.name)}</td>
-                                ${uhCells}
-                                <td class="text-center font-bold text-blue-700">${formatNum(g.uhAvg, 1)}</td>
-                                <td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc.pts ?? '')}" oninput="updateScore(this, '${st.id}', 'pts', 'pts')" class="score-input"></td>
-                                <td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc.pas ?? '')}" oninput="updateScore(this, '${st.id}', 'pas', 'pas')" class="score-input"></td>
-                            </tr>
-                        `;
-                    }).join('');
-                    content.innerHTML = `
-                        <div class="table-container border border-slate-200">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th class="sticky-col-1">No</th>
-                                        <th class="sticky-col-2">Nama Siswa</th>
-                                        ${uhHeaders}
-                                        <th class="text-center">Rata UH</th>
-                                        <th class="text-center">PTS</th>
-                                        <th class="text-center">PAS</th>
-                                    </tr>
-                                </thead>
-                                <tbody>${rowsHtml || `<tr><td colspan="${cls.uhItems.length + 5}" class="py-6 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>`}</tbody>
-                            </table>
-                        </div>
-                    `;
-                    return;
-                }
-
-                if (currentTab === 'skills') {
-                    const cats = ['praktik', 'presentasi', 'proyek'];
-                    toolbar.innerHTML = `
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="addSkillItem('praktik')" class="px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">+ Item Praktik</button>
-                            <button type="button" onclick="addSkillItem('presentasi')" class="px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">+ Item Presentasi</button>
-                            <button type="button" onclick="addSkillItem('proyek')" class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">+ Item Proyek</button>
-                        </div>
-                        <div class="text-xs text-slate-600">Input nilai keterampilan 0–100 (Praktik, Presentasi, Proyek)</div>
-                    `;
-                    const catHeaders = cats.map((k) => {
-                        const cat = cls.skillCategories[k];
-                        return `<th colspan="${Math.max(1, cat.items.length)}" class="text-center">${escapeHTML(cat.label)}</th>`;
-                    }).join('');
-                    const itemSubHeaders = cats.flatMap((k) => {
-                        const cat = cls.skillCategories[k];
-                        return cat.items.map((it) => `
-                            <th class="sub-header text-center">
-                                <div class="flex items-center justify-center gap-1">
-                                    <span>${escapeHTML(it.name)}</span>
-                                    <button type="button" onclick="editSkillItemName('${k}', '${it.id}')" class="text-slate-300 hover:text-white cursor-pointer"><i class="fas fa-pen text-[9px]"></i></button>
-                                    ${cat.items.length > 1 ? `<button type="button" onclick="deleteSkillItem('${k}', '${it.id}')" class="text-red-300 hover:text-white cursor-pointer"><i class="fas fa-times text-[9px]"></i></button>` : ''}
-                                </div>
-                            </th>
-                        `);
-                    }).join('');
-                    const totalSkillCols = cats.reduce((acc, k) => acc + Math.max(1, cls.skillCategories[k].items.length), 0);
-                    const rowsHtml = cls.students.map((st, idx) => {
-                        const sk = cls.scores[st.id]?.skills || {};
-                        const g = computeStudentGrades(st);
-                        const cells = cats.flatMap((k) =>
-                            cls.skillCategories[k].items.map((it) => {
-                                const v = sk[it.id] ?? '';
-                                return `<td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(v)}" oninput="updateScore(this, '${st.id}', 'skill', '${it.id}')" class="score-input"></td>`;
-                            })
-                        ).join('');
-                        return `
-                            <tr>
-                                <td class="sticky-col-1 font-semibold text-slate-500">${idx + 1}</td>
-                                <td class="sticky-col-2 font-semibold text-slate-900">${escapeHTML(st.name)}</td>
-                                ${cells}
-                                <td class="text-center font-bold text-emerald-700">${formatNum(g.finalK, 1)}</td>
-                            </tr>
-                        `;
-                    }).join('');
-                    content.innerHTML = `
-                        <div class="table-container border border-slate-200">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th rowspan="2" class="sticky-col-1">No</th>
-                                        <th rowspan="2" class="sticky-col-2">Nama Siswa</th>
-                                        ${catHeaders}
-                                        <th rowspan="2" class="text-center">NA Keterampilan</th>
-                                    </tr>
-                                    <tr>${itemSubHeaders}</tr>
-                                </thead>
-                                <tbody>${rowsHtml || `<tr><td colspan="${totalSkillCols + 3}" class="py-6 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>`}</tbody>
-                            </table>
-                        </div>
-                    `;
-                    return;
-                }
-
-                // Tab 5: Rekap Nilai Akhir
-                toolbar.innerHTML = `
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" onclick="exportCSV()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">
-                            <i class="fas fa-file-excel mr-1"></i> Ekspor Excel (.CSV)
-                        </button>
-                        <button type="button" onclick="window.print()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white cursor-pointer">
-                            <i class="fas fa-print mr-1"></i> Cetak / Simpan PDF
-                        </button>
-                    </div>
-                    <div class="text-xs text-slate-600">KKM: <b>${escapeHTML(appData.config.kkm)}</b> • Predikat: A (≥90), B (80–89), C (70–79), D (&lt;70)</div>
-                `;
-                const kkm = Number(appData.config.kkm) || 75;
-                const rowsHtml = cls.students.map((st, idx) => {
-                    const g = computeStudentGrades(st);
-                    const avgFinal = g.finalP !== null && g.finalK !== null
-                        ? (g.finalP * (Number(appData.config.aspectWeights.knowledge) || 60) + g.finalK * (Number(appData.config.aspectWeights.skill) || 40)) / 100
-                        : (g.finalP ?? g.finalK);
-                    const statusLabel = avgFinal === null ? '-' : (avgFinal >= kkm ? 'TUNTAS' : 'REMEDIAL');
-                    const statusBadge = avgFinal === null
-                        ? 'bg-slate-100 text-slate-600'
-                        : (avgFinal >= kkm ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800');
-                    return `
-                        <tr>
-                            <td class="sticky-col-1 font-semibold text-slate-500">${idx + 1}</td>
-                            <td class="sticky-col-2 font-semibold text-slate-900">${escapeHTML(st.name)}</td>
-                            <td class="text-center font-semibold">${g.att.pct}%</td>
-                            <td class="text-center">${formatNum(g.taskAvg, 1)}</td>
-                            <td class="text-center">${formatNum(g.uhAvg, 1)}</td>
-                            <td class="text-center">${formatNum(g.ptsVal, 1)}</td>
-                            <td class="text-center">${formatNum(g.pasVal, 1)}</td>
-                            <td class="text-center font-extrabold text-blue-700">${formatNum(g.finalP, 1)}</td>
-                            <td class="text-center font-bold">${getPredicate(g.finalP)}</td>
-                            <td class="text-center">${formatNum(g.praktikAvg, 1)}</td>
-                            <td class="text-center">${formatNum(g.presentasiAvg, 1)}</td>
-                            <td class="text-center">${formatNum(g.proyekAvg, 1)}</td>
-                            <td class="text-center font-extrabold text-emerald-700">${formatNum(g.finalK, 1)}</td>
-                            <td class="text-center font-bold">${getPredicate(g.finalK)}</td>
-                            <td class="text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${statusBadge}">${statusLabel}</span></td>
-                        </tr>
-                    `;
-                }).join('');
-                content.innerHTML = `
-                    <div class="table-container border border-slate-200">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th class="sticky-col-1">No</th>
-                                    <th class="sticky-col-2">Nama Siswa</th>
-                                    <th class="text-center">% Hadir</th>
-                                    <th class="text-center">Rata Tugas</th>
-                                    <th class="text-center">Rata UH</th>
-                                    <th class="text-center">PTS</th>
-                                    <th class="text-center">PAS</th>
-                                    <th class="text-center">NA P</th>
-                                    <th class="text-center">Pred. P</th>
-                                    <th class="text-center">Rata Praktik</th>
-                                    <th class="text-center">Rata Pres.</th>
-                                    <th class="text-center">Rata Proyek</th>
-                                    <th class="text-center">NA K</th>
-                                    <th class="text-center">Pred. K</th>
-                                    <th class="text-center">Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>${rowsHtml || '<tr><td colspan="15" class="py-6 text-center text-xs text-slate-500">Belum ada data siswa.</td></tr>'}</tbody>
-                        </table>
-                    </div>
-                `;
             }
 
             /**
-             * Membuka modal konfigurasi identitas pembelajaran & bobot nilai.
+             * Menyimpan perubahan identitas pembelajaran dan bobot nilai dari modal konfigurasi.
              */
+            function updateWeightPreview() {
+                const num = (id) => Number(document.getElementById(id)?.value) || 0;
+                const totalP = num('w-att') + num('w-task') + num('w-uh') + num('w-pts') + num('w-pas');
+                const totalK = num('w-praktik') + num('w-presentasi') + num('w-proyek');
+                const pEl = document.getElementById('weight-p-total');
+                const kEl = document.getElementById('weight-k-total');
+                if (pEl) {
+                    pEl.textContent = `Total: ${totalP}%`;
+                    pEl.className = `text-xs font-bold px-2.5 py-1 rounded-full ${totalP === 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`;
+                }
+                if (kEl) {
+                    kEl.textContent = `Total: ${totalK}%`;
+                    kEl.className = `text-xs font-bold px-2.5 py-1 rounded-full ${totalK === 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`;
+                }
+            }
+
             function openConfigModal() {
                 if (!appData) loadData();
                 const cfg = appData.config || {};
-                const kw = cfg.knowledgeWeights || {};
-                const sw = cfg.skillWeights || {};
+                const cls = getActiveClass();
                 const setVal = (id, v) => {
                     const el = document.getElementById(id);
                     if (el) el.value = v ?? '';
                 };
-                setVal('cfg-school', cfg.school);
-                setVal('cfg-subject', cfg.subject);
-                setVal('cfg-class', getActiveClass()?.className || cfg.className);
+                setVal('cfg-school', cfg.school || '');
+                setVal('cfg-subject', cfg.subject || '');
+                setVal('cfg-class', cls?.className || cfg.className || '');
                 setVal('cfg-semester', cfg.semester || 'Ganjil');
-                setVal('cfg-year', cfg.academicYear);
+                setVal('cfg-year', cfg.academicYear || '2026/2027');
                 setVal('cfg-kkm', cfg.kkm ?? 75);
-                setVal('cfg-teacher', cfg.teacher);
-                setVal('cfg-nip', cfg.nip);
-                setVal('cfg-principal', cfg.principal);
+                setVal('cfg-teacher', cfg.teacher || '');
+                setVal('cfg-nip', cfg.nip || '');
+                setVal('cfg-principal', cfg.principal || '');
 
+                const kw = cfg.knowledgeWeights || {};
                 setVal('w-att', kw.att ?? 10);
                 setVal('w-task', kw.task ?? 20);
                 setVal('w-uh', kw.uh ?? 20);
                 setVal('w-pts', kw.pts ?? 25);
                 setVal('w-pas', kw.pas ?? 25);
 
+                const sw = cfg.skillWeights || {};
                 setVal('w-praktik', sw.praktik ?? 40);
                 setVal('w-presentasi', sw.presentasi ?? 30);
                 setVal('w-proyek', sw.proyek ?? 30);
@@ -3653,23 +3203,190 @@ function doPost(e) {
                 openModal('modal-config');
             }
 
-            /**
-             * Memperbarui pratinjau total bobot Pengetahuan dan Keterampilan di modal konfigurasi.
-             */
-            function updateWeightPreview() {
-                const num = (id) => Number(document.getElementById(id)?.value) || 0;
-                const totalP = num('w-att') + num('w-task') + num('w-uh') + num('w-pts') + num('w-pas');
-                const totalK = num('w-praktik') + num('w-presentasi') + num('w-proyek');
-                const elP = document.getElementById('weight-p-total');
-                const elK = document.getElementById('weight-k-total');
-                if (elP) {
-                    elP.textContent = `Total: ${totalP}%`;
-                    elP.className = `text-xs font-bold px-2.5 py-1 rounded-full ${totalP === 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`;
+            function openShortcutExternalLink() {
+                const raw = document.getElementById('shortcut-url-input')?.value.trim() || '';
+                openExternalUrlSafe(raw);
+            }
+
+            function openPapanInformasiModal() {
+                if (!appData) loadData();
+                const cls = getActiveClass();
+                const cfg = appData.config || {};
+                const kkm = Number(cfg.kkm) || 75;
+                const container = document.getElementById('papan-content');
+                if (container && cls) {
+                    const rows = (cls.students || [])
+                        .filter((s) => (s.status || 'Aktif') === 'Aktif')
+                        .map((st, i) => {
+                            const g = computeStudentGrades(st);
+                            const naP = g.finalP;
+                            const naK = g.finalK;
+                            const status = (naP !== null && naP >= kkm && (naK === null || naK >= kkm)) ? 'Tuntas' : 'Remedial';
+                            return `
+                                <tr>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 text-center">${i + 1}</td>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 font-semibold">${escapeHTML(st.name)}</td>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 text-center">${g.att.pct}%</td>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 text-center font-bold">${formatNum(naP, 1)}</td>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 text-center font-bold">${formatNum(naK, 1)}</td>
+                                    <td class="border border-slate-300 px-2.5 py-1.5 text-center font-bold ${status === 'Tuntas' ? 'text-emerald-700' : 'text-red-700'}">${status}</td>
+                                </tr>
+                            `;
+                        }).join('');
+                    container.innerHTML = `
+                        <div class="mb-4 text-center">
+                            <div class="text-base font-black uppercase">${escapeHTML(cfg.school || '')}</div>
+                            <div class="text-xs text-slate-600">${escapeHTML(cfg.subject || '')} • Kelas ${escapeHTML(cls.className)} • Semester ${escapeHTML(cfg.semester || 'Ganjil')} • KKM: ${kkm}</div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-800 text-white">
+                                        <th class="border border-slate-300 px-2.5 py-2">No</th>
+                                        <th class="border border-slate-300 px-2.5 py-2 text-left">Nama Siswa</th>
+                                        <th class="border border-slate-300 px-2.5 py-2">Hadir</th>
+                                        <th class="border border-slate-300 px-2.5 py-2">NA Pengetahuan</th>
+                                        <th class="border border-slate-300 px-2.5 py-2">NA Keterampilan</th>
+                                        <th class="border border-slate-300 px-2.5 py-2">Keterangan</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${rows || '<tr><td colspan="6" class="border border-slate-300 px-3 py-4 text-center text-slate-500">Belum ada siswa aktif.</td></tr>'}</tbody>
+                            </table>
+                        </div>
+                    `;
                 }
-                if (elK) {
-                    elK.textContent = `Total: ${totalK}%`;
-                    elK.className = `text-xs font-bold px-2.5 py-1 rounded-full ${totalK === 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`;
+                openModal('modal-papan');
+            }
+
+            function renderActiveTab() {
+                const toolbar = document.getElementById('tab-toolbar');
+                const area = document.getElementById('tab-content-area');
+                if (!toolbar || !area) return;
+                const cls = getActiveClass();
+                if (!cls) return;
+
+                const printTitle = document.getElementById('print-title');
+                const printMeta = document.getElementById('print-meta');
+                if (printTitle) printTitle.textContent = `Rekap ${currentTab.toUpperCase()} — ${cls.className}`;
+                if (printMeta) printMeta.textContent = `${appData?.config?.school || ''} • ${appData?.config?.subject || ''}`;
+
+                if (currentTab === 'attendance') {
+                    toolbar.innerHTML = `
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <span class="font-bold text-slate-700">Pertemuan: ${cls.attendanceMeta.topics.length}</span>
+                            <button type="button" onclick="addMeetingColumn()" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer">+ Pertemuan</button>
+                            <button type="button" onclick="removeLastMeetingColumn()" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 font-bold cursor-pointer">- Pertemuan</button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="exportCSV()" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold cursor-pointer">Ekspor CSV</button>
+                            <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold cursor-pointer">Cetak</button>
+                        </div>
+                    `;
+                    const meetCount = cls.attendanceMeta.topics.length;
+                    const ths = Array.from({ length: meetCount }, (_, idx) => `
+                        <th class="text-center cursor-pointer" onclick="editMeetingMeta('topic', ${idx})" title="Klik edit topik">P${idx + 1}</th>
+                    `).join('');
+                    const trs = cls.students.map((st, rIdx) => {
+                        const att = getStudentAttendanceSummary(st);
+                        const cells = Array.from({ length: meetCount }, (_, cIdx) => {
+                            const val = String((st.meetings && st.meetings[cIdx]) || '').toLowerCase();
+                            const clsMap = { a: 'meet-val-a', s: 'meet-val-s', i: 'meet-val-i', b: 'meet-val-b', t: 'meet-val-t' };
+                            return `<td class="text-center"><input type="text" maxlength="1" value="${escapeHTML(val)}" data-row="${rIdx}" data-col="${cIdx}" onkeydown="handleMeetingKeyDown(event, ${rIdx}, ${cIdx})" onchange="handleMeetingInput(this, ${rIdx}, ${cIdx})" class="meet-cell-input ${clsMap[val] || ''}"></td>`;
+                        }).join('');
+                        return `
+                            <tr>
+                                <td class="sticky-col-1">${rIdx + 1}</td>
+                                <td class="sticky-col-2 font-semibold">${escapeHTML(st.name)}</td>
+                                ${cells}
+                                <td class="text-center font-bold">${att.pct}%</td>
+                            </tr>
+                        `;
+                    }).join('');
+                    area.innerHTML = `<div class="table-container"><table class="data-table"><thead><tr><th class="sticky-col-1">No</th><th class="sticky-col-2">Nama Siswa</th>${ths}<th>Hadir</th></tr></thead><tbody>${trs}</tbody></table></div>`;
+                    return;
                 }
+
+                if (currentTab === 'tasks') {
+                    toolbar.innerHTML = `
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="addTaskMaterial()" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">+ Materi Tugas</button>
+                        </div>
+                    `;
+                    const taskCols = [];
+                    cls.taskMaterials.forEach((mat) => {
+                        mat.tasks.forEach((tsk) => taskCols.push({ mat, tsk }));
+                    });
+                    const trs = cls.students.map((st, idx) => {
+                        const sc = cls.scores[st.id]?.tasks || {};
+                        const tds = taskCols.map(({ tsk }) => `
+                            <td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc[tsk.id] ?? '')}" oninput="updateScore(this, '${st.id}', 'task', '${tsk.id}')" class="score-input"></td>
+                        `).join('');
+                        return `<tr><td class="sticky-col-1">${idx + 1}</td><td class="sticky-col-2 font-semibold">${escapeHTML(st.name)}</td>${tds}</tr>`;
+                    }).join('');
+                    const ths = taskCols.map(({ mat, tsk }) => `<th class="text-center" onclick="editTaskName('${mat.id}', '${tsk.id}')">${escapeHTML(mat.name)} - ${escapeHTML(tsk.name)}</th>`).join('');
+                    area.innerHTML = `<div class="table-container"><table class="data-table"><thead><tr><th class="sticky-col-1">No</th><th class="sticky-col-2">Nama Siswa</th>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+                    return;
+                }
+
+                if (currentTab === 'assessments') {
+                    toolbar.innerHTML = `<button type="button" onclick="addUhItem()" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">+ Kolom UH</button>`;
+                    const uhThs = cls.uhItems.map((u) => `<th class="text-center" onclick="editUhName('${u.id}')">${escapeHTML(u.name)}</th>`).join('');
+                    const trs = cls.students.map((st, idx) => {
+                        const sc = cls.scores[st.id] || { uh: {}, pts: '', pas: '' };
+                        const uhTds = cls.uhItems.map((u) => `<td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc.uh?.[u.id] ?? '')}" oninput="updateScore(this, '${st.id}', 'uh', '${u.id}')" class="score-input"></td>`).join('');
+                        return `
+                            <tr>
+                                <td class="sticky-col-1">${idx + 1}</td>
+                                <td class="sticky-col-2 font-semibold">${escapeHTML(st.name)}</td>
+                                ${uhTds}
+                                <td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc.pts ?? '')}" oninput="updateScore(this, '${st.id}', 'pts', 'pts')" class="score-input"></td>
+                                <td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc.pas ?? '')}" oninput="updateScore(this, '${st.id}', 'pas', 'pas')" class="score-input"></td>
+                            </tr>
+                        `;
+                    }).join('');
+                    area.innerHTML = `<div class="table-container"><table class="data-table"><thead><tr><th class="sticky-col-1">No</th><th class="sticky-col-2">Nama Siswa</th>${uhThs}<th>PTS</th><th>PAS</th></tr></thead><tbody>${trs}</tbody></table></div>`;
+                    return;
+                }
+
+                if (currentTab === 'skills') {
+                    toolbar.innerHTML = `
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="addSkillItem('praktik')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">+ Praktik</button>
+                            <button type="button" onclick="addSkillItem('presentasi')" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold cursor-pointer">+ Presentasi</button>
+                            <button type="button" onclick="addSkillItem('proyek')" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold cursor-pointer">+ Proyek</button>
+                        </div>
+                    `;
+                    const items = [];
+                    ['praktik', 'presentasi', 'proyek'].forEach((catKey) => {
+                        const cat = cls.skillCategories[catKey];
+                        (cat?.items || []).forEach((it) => items.push({ catKey, cat, it }));
+                    });
+                    const ths = items.map(({ catKey, cat, it }) => `<th class="text-center" onclick="editSkillItemName('${catKey}', '${it.id}')">${escapeHTML(cat.label)} - ${escapeHTML(it.name)}</th>`).join('');
+                    const trs = cls.students.map((st, idx) => {
+                        const sc = cls.scores[st.id]?.skills || {};
+                        const tds = items.map(({ it }) => `<td class="text-center"><input type="number" min="0" max="100" value="${escapeHTML(sc[it.id] ?? '')}" oninput="updateScore(this, '${st.id}', 'skill', '${it.id}')" class="score-input"></td>`).join('');
+                        return `<tr><td class="sticky-col-1">${idx + 1}</td><td class="sticky-col-2 font-semibold">${escapeHTML(st.name)}</td>${tds}</tr>`;
+                    }).join('');
+                    area.innerHTML = `<div class="table-container"><table class="data-table"><thead><tr><th class="sticky-col-1">No</th><th class="sticky-col-2">Nama Siswa</th>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+                    return;
+                }
+
+                toolbar.innerHTML = `<button type="button" onclick="exportCSV()" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold cursor-pointer">Ekspor CSV</button>`;
+                const trs = cls.students.map((st, idx) => {
+                    const g = computeStudentGrades(st);
+                    return `
+                        <tr>
+                            <td class="sticky-col-1">${idx + 1}</td>
+                            <td class="sticky-col-2 font-semibold">${escapeHTML(st.name)}</td>
+                            <td class="text-center">${g.att.pct}%</td>
+                            <td class="text-center font-bold">${formatNum(g.finalP, 1)}</td>
+                            <td class="text-center">${getPredicate(g.finalP)}</td>
+                            <td class="text-center font-bold">${formatNum(g.finalK, 1)}</td>
+                            <td class="text-center">${getPredicate(g.finalK)}</td>
+                        </tr>
+                    `;
+                }).join('');
+                area.innerHTML = `<div class="table-container"><table class="data-table"><thead><tr><th class="sticky-col-1">No</th><th class="sticky-col-2">Nama Siswa</th><th>Hadir</th><th>NA P</th><th>Pred P</th><th>NA K</th><th>Pred K</th></tr></thead><tbody>${trs}</tbody></table></div>`;
             }
 
             /**
@@ -3968,6 +3685,7 @@ function doPost(e) {
                 saveSheetsConfigOnly,
                 syncPushToSheets,
                 syncPullFromSheets,
+                pullFromLocal,
                 openSpreadsheetFile,
                 copyAppsScriptCode,
                 exportSheetsConfigBackup,
