@@ -360,6 +360,10 @@
                             <span id="sheets-status-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
                             <span id="sheets-status-text">Spreadsheet: Belum Terhubung</span>
                         </button>
+                        <button type="button" onclick="syncPullFromSheets(true)" id="quick-sync-pull-btn" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-300 hover:bg-indigo-100 transition flex items-center gap-1.5 cursor-pointer" title="Tarik data terbaru dari Google Spreadsheet">
+                            <i class="fas fa-sync-alt text-[10px]"></i>
+                            <span>Tarik Data</span>
+                        </button>
                         <button type="button" onclick="openAutoBackupModal()" id="autobackup-status-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-300 hover:bg-sky-100 transition flex items-center gap-1.5 cursor-pointer" title="Klik untuk membuka Pengaturan Backup Otomatis">
                             <i id="autobackup-status-icon" class="fas fa-cloud-check text-emerald-600"></i>
                             <span id="autobackup-status-text">Auto-Backup: Aktif</span>
