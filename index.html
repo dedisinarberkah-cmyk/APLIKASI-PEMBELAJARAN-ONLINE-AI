@@ -2085,12 +2085,14 @@ function doPost(e) {
                     const sep = cfg.webAppUrl.includes('?') ? '&' : '?';
                     const url = cfg.secretKey ? `${cfg.webAppUrl}${sep}key=${encodeURIComponent(cfg.secretKey)}` : cfg.webAppUrl;
                     const res = await fetch(url);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const json = await res.json();
                     if (!json || json.ok === false) throw new Error(json?.error || 'Respons tidak valid');
                     if (json.data) {
                         appData = sanitizeData(json.data);
                         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (_) {}
                         updateHeaderAndDashboard();
+                        renderDashboardShortcuts();
                         renderActiveTab();
                     }
                     updateSheetsStatusUI('ok', `Data berhasil ditarik pada ${new Date().toLocaleTimeString('id-ID')}.`);
@@ -3732,6 +3734,7 @@ function doPost(e) {
                     updateSheetsStatusUI();
                     updateAutoBackupStatusUI();
                     openDashboard();
+                    renderDashboardShortcuts();
                     const scfg = getSheetsConfig();
                     if (scfg.webAppUrl && scfg.autoSync) {
                         syncPullFromSheets(false);
