@@ -1193,7 +1193,7 @@
                         </div>
                     </div>
                     <p id="ab-localfile-note" class="text-[11px] text-slate-500">
-                        Dengan File System Access API (Chrome/Edge desktop), file `.json` yang Anda pilih akan ditimpa otomatis setiap kali ada perubahan tanpa memunculkan dialog download berulang.
+                        Dengan File System Access API (Chrome/Edge desktop), file `.json` yang Anda pilih akan ditimpa otomatis setiap kali ada perubahan tanpa memunculkan dialog download berulang. <span class="text-amber-700 font-semibold">(Tidak didukung di browser HP — di HP gunakan Auto-Sync Google Spreadsheet atau tombol Unduh/Pulihkan Backup.)</span>
                     </p>
                 </div>
 
@@ -1220,6 +1220,7 @@
         (function () {
             const STORAGE_KEY = 'rekap_nilai_semester_sheets_v1';
             const SHEETS_CFG_KEY = 'rekap_nilai_google_sheets_cfg_v1';
+            const DEFAULT_SHEETS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxgF0kyQAlO4jdopSTVA3_SvXvIDPz5QLxpTeEazgfcrrkD7hXLvEV9wfb7jME5Fx28/exec';
             const AUTOBACKUP_CFG_KEY = 'rekap_nilai_autobackup_cfg_v1';
             const AUTOBACKUP_HISTORY_KEY = 'rekap_nilai_autobackup_history_v1';
             const MAX_SNAPSHOTS = 25;
@@ -1711,7 +1712,7 @@
 
             async function pickLocalAutoBackupFile() {
                 if (!window.showSaveFilePicker) {
-                    showToast('Browser ini belum mendukung File System Access API. Gunakan tombol Unduh Backup (.JSON).', 'warning');
+                    showToast('Fitur pilih file lokal tidak didukung di HP. Gunakan Auto-Sync Google Spreadsheet atau Unduh Backup (.JSON).', 'warning');
                     return;
                 }
                 try {
@@ -1907,14 +1908,20 @@
                 try {
                     const raw = localStorage.getItem(SHEETS_CFG_KEY);
                     const parsed = raw ? JSON.parse(raw) : {};
+                    const savedUrl = String(parsed.webAppUrl || '').trim();
                     return {
-                        webAppUrl: String(parsed.webAppUrl || '').trim(),
+                        webAppUrl: savedUrl || DEFAULT_SHEETS_WEBAPP_URL,
                         sheetLink: String(parsed.sheetLink || '').trim(),
                         secretKey: String(parsed.secretKey || '').trim(),
-                        autoSync: Boolean(parsed.autoSync)
+                        autoSync: parsed.autoSync !== undefined ? Boolean(parsed.autoSync) : true
                     };
                 } catch (_) {
-                    return { webAppUrl: '', sheetLink: '', secretKey: '', autoSync: false };
+                    return {
+                        webAppUrl: DEFAULT_SHEETS_WEBAPP_URL,
+                        sheetLink: '',
+                        secretKey: '',
+                        autoSync: true
+                    };
                 }
             }
 
