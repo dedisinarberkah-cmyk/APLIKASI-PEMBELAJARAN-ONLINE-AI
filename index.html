@@ -1369,6 +1369,7 @@
                     }
                     appData = sanitizeData(JSON.parse(raw));
                     updateHeaderAndDashboard();
+                    renderDashboardShortcuts();
                     renderActiveTab();
                     if (notify) showToast('Data berhasil dimuat ulang dari penyimpanan lokal!', 'success');
                 } catch (err) {
@@ -1484,12 +1485,19 @@
              * Memperbarui label 12 tombol navigator di dasbor sesuai pengaturan tersimpan.
              */
             function renderDashboardShortcuts() {
-                const shortcuts = appData?.shortcuts || {};
+                const defaults = createDefaultData().shortcuts || {};
+                const shortcuts = Object.assign({}, defaults, appData?.shortcuts || {});
                 Object.keys(shortcuts).forEach((key) => {
                     const btnWrap = document.getElementById(`shortcut-btn-${key}`);
                     const labelEl = btnWrap?.querySelector('.shortcut-btn-label');
-                    if (labelEl && shortcuts[key]?.label) {
-                        labelEl.textContent = shortcuts[key].label;
+                    const cfg = shortcuts[key] || {};
+                    const nextLabel = String(cfg.label || defaults[key]?.label || key).toUpperCase();
+                    if (btnWrap) {
+                        btnWrap.setAttribute('data-shortcut-key', key);
+                        btnWrap.setAttribute('title', cfg.url ? `${nextLabel} (${cfg.url})` : nextLabel);
+                    }
+                    if (labelEl) {
+                        labelEl.textContent = nextLabel;
                     }
                 });
             }
